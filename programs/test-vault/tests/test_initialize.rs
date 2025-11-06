@@ -210,4 +210,92 @@ fn litesvm_tests() {
     assert_eq!(user_data.total_wsol_deposits, 0);
     println!("✅ WithdrawWsol succeeded");
     println!("CU used: {}", result.compute_units_consumed);
+
+    // Create vault and user asset ATA
+    let user_usdc_ata = CreateAssociatedTokenAccount::new(&mut program, &payer, &collateral_mint)
+        .owner(&user.pubkey())
+        .send()
+        .unwrap();
+    msg!("User usdc ATA : {}", user_usdc_ata);
+
+    let vault_usdc_ata = CreateAssociatedTokenAccount::new(&mut program, &payer, &collateral_mint)
+        .owner(&vault)
+        .send()
+        .unwrap();
+
+    msg!("Vault usdc ATA : {}", vault_usdc_ata);
+
+    // Deposit USDC (Collateral)
+    MintTo::new(
+        &mut program,
+        &payer,
+        &collateral_mint,
+        &user_usdc_ata,
+        10_000_000,
+    )
+    .send()
+    .unwrap();
+
+    msg!("Minted to user");
+
+    let deposit_usdc_ix = Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(user.pubkey(), false),
+            AccountMeta::new(user_account, false),
+            AccountMeta::new(vault, false),
+            AccountMeta::new(user_usdc_ata, false),
+            AccountMeta::new(vault_usdc_ata, false),
+            AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+            AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+        ],
+        data: test_vault::instruction::DepositUsdc { amount: 10_000 }.data(),
+    };
+    let message_deposit_usdc = Message::new(&[deposit_usdc_ix], Some(&user.pubkey()));
+    let deposit_usdc_tx = Transaction::new(&[&user], message_deposit_usdc, recent_blockhash);
+    let result = program.send_transaction(deposit_usdc_tx).unwrap();
+
+    println!("✅ DepositUsdc succeeded");
+    println!("CU used: {}", result.compute_units_consumed);
+    println!("Signature: {}", result.signature);
+
+    let vault_account = program.get_account(&vault).unwrap();
+    let vault_data =
+        test_vault::state::Vault::try_deserialize(&mut vault_account.data.as_ref()).unwrap();
+
+    let user_acc_data = program.get_account(&user_account).unwrap();
+    let user_data =
+        test_vault::state::User::try_deserialize(&mut user_acc_data.data.as_ref()).unwrap();
+
+    assert_eq!(vault_data.total_usdc_deposits, 10_000);
+    assert_eq!(user_data.total_usdc_deposits, 10_000);
+
+    // Withdraw usdc (Collateral)
+    let withdraw_usdc_ix = Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new(user.pubkey(), false),
+            AccountMeta::new(user_account, false),
+            AccountMeta::new(vault, false),
+            AccountMeta::new(vault_usdc_ata, false),
+            AccountMeta::new(user_usdc_ata, false),
+            AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+            AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+        ],
+        data: test_vault::instruction::WithdrawUsdc { amount: 10_000 }.data(),
+    };
+    let message_withdraw_usdc = Message::new(&[withdraw_usdc_ix], Some(&user.pubkey()));
+    let withdraw_usdc_tx = Transaction::new(&[&user], message_withdraw_usdc, recent_blockhash);
+    let result = program.send_transaction(withdraw_usdc_tx).unwrap();
+    let vault_account = program.get_account(&vault).unwrap();
+    let vault_data =
+        test_vault::state::Vault::try_deserialize(&mut vault_account.data.as_ref()).unwrap();
+
+    let user_acc_data = program.get_account(&user_account).unwrap();
+    let user_data =
+        test_vault::state::User::try_deserialize(&mut user_acc_data.data.as_ref()).unwrap();
+    assert_eq!(vault_data.total_usdc_deposits, 0);
+    assert_eq!(user_data.total_usdc_deposits, 0);
+    println!("✅ WithdrawUsdc succeeded");
+    println!("CU used: {}", result.compute_units_consumed);
 }
